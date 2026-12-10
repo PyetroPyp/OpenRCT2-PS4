@@ -1,47 +1,96 @@
-name: OpenRCT2 PS4 - SDL Baseline v0.0.1b
+name: OpenRCT2 PS4 - Engine Import v0.0.2
 
 on:
   workflow_dispatch:
+    inputs:
+      build_linux:
+        description: 'Build the reference engine for Linux (optional, slower)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  engine-import:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Fetch matching OpenOrbis sample
+      - name: Import engine and PS5 reference
         shell: bash
         run: |
-          git clone --depth 1 --branch v0.5.1 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain.git upstream
+          set -euo pipefail
           mkdir -p dist
-          cd upstream/samples/SDL2
-          # Preserve the upstream SDL2 sample and all its initialization code.
-          test -s SDL2/main.cpp
-          git diff --exit-code -- SDL2
-      - name: Compile and package original SDL sample
+          git clone --depth 1 --branch v0.5.5 https://github.com/OpenRCT2/OpenRCT2.git engine
+          git clone --depth 1 https://github.com/lowbit/ps5-openrct2.git ps5-reference
+          test -s engine/CMakeLists.txt
+          test -s ps5-reference/DEVELOPMENT.md
+          {
+            printf 'OpenRCT2 v0.5.5: '; git -C engine rev-parse HEAD
+            printf 'PS5 reference: '; git -C ps5-reference rev-parse HEAD
+            printf 'PS4 SDK image: openorbisofficial/toolchain:v0.5.1\n'
+          } | tee dist/source-versions.txt
+          find ps5-reference/patches -type f -name '*.patch' | sort > dist/ps5-patches.txt
+          grep -nE 'find_package\(|pkg_check_modules\(|CMAKE_CXX_STANDARD|^option\(' engine/CMakeLists.txt > dist/engine-cmake-requirements.txt
+          # Preserve the unmodified engine; test against PS4, not PS5-specific patches.
+          git -C engine archive --format=tar HEAD | gzip -n > dist/OpenRCT2-v0.5.5-source.tar.gz
+          git -C ps5-reference archive --format=tar HEAD | gzip -n > dist/PS5-reference-source.tar.gz
+          (cd dist && sha256sum *.tar.gz > SHA256SUMS.txt)
+      - name: Prepare compiler compatibility tests
         shell: bash
         run: |
-          docker run --rm --user "$(id -u):$(id -g)" \
-            -v "$PWD:/workspace" -w /workspace \
-            openorbisofficial/toolchain:v0.5.1 \
-            bash -ec 'cd upstream/samples/SDL2
-              rm -f eboot.bin
-              rm -rf SDL2/x64/Debug
-              make COMMONDIR=/workspace/upstream/samples/_common
-              test -s eboot.bin
-              PkgTool.Core pkg_build pkg/pkg.gp4 /workspace/dist'
-          shopt -s nullglob
-          packages=(dist/*.pkg)
-          test "${#packages[@]}" -eq 1
-          mv "${packages[0]}" dist/OpenRCT2-PS4-SDL-Baseline-v0.0.1b.pkg
-          test -s dist/OpenRCT2-PS4-SDL-Baseline-v0.0.1b.pkg
-          (cd dist && sha256sum *.pkg > SHA256SUMS.txt)
-      - name: Upload package
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenRCT2-PS4-SDL-Baseline-v0.0.1b
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
+          set -euo pipefail
+          mkdir -p probes
+          cat > probes/basic.cpp <<'CPP'
+          int add(int a, int b) { return a + b; }
+          CPP
+          cat > probes/cxx20.cpp <<'CPP'
+          template<class T> concept Addable = requires(T t) { t + t; };
+          template<Addable T> constexpr T twice(T t) { return t + t; }
+          static_assert(twice(3) == 6);
+          CPP
+          cat > probes/guard.cpp <<'CPP'
+          #include "openrct2/core/Guard.hpp"
+          void test_guard_header() { OpenRCT2::Guard::Assert(true); }
+          CPP
+          cat > probes/string.cpp <<'CPP'
+          #include "openrct2/core/String.hpp"
+          int test_string_header() { return OpenRCT2::String::tryParse<int>("42").value_or(0); }
+          CPP
+          for header in source_location span bit charconv filesystem optional string_view memory thread atomic; do
+            printf '#include <%s>\n' "$header" > "probes/header-$header.cpp"
+          done
+          cat > probes/sdl.cpp <<'CPP'
+          #if __has_include(<SDL2/SDL.h>)
+          #include <SDL2/SDL.h>
+          #elif __has_include(<SDL.h>)
+          #include <SDL.h>
+          #else
+          #error SDL header not found
+          #endif
+          int test_sdl_header() { return SDL_MAJOR_VERSION; }
+          CPP
+          cat > probes/run.sh <<'BASH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          sdk=${OO_PS4_TOOLCHAIN:?OpenOrbis SDK path missing}
+          test -d "$sdk/include/c++/v1"
+          mkdir -p dist/probe-logs dist/objects
+          clang++ --version | tee dist/compiler-version.txt
+          find "$sdk/lib" -maxdepth 2 \( -name '*.a' -o -name '*.so' -o -name '*.sprx' \) -printf '%P\n' | sort > dist/sdk-libraries.txt
+          resource=$(clang++ -print-resource-dir)
+          flags=(-cc1 -triple x86_64-pc-freebsd-elf -munwind-tables -I"$sdk/include" -I"$sdk/include/c++/v1" -I/workspace/engine/src -internal-isystem "$resource/include" -fuse-init-array -emit-obj)
+          printf 'probe\tresult\n' > dist/probe-results.tsv
+          probe() {
+            local name=$1
+            shift
+            if clang++ "${flags[@]}" "$@" -o "dist/objects/$name.o" "probes/$name.cpp" > "dist/probe-logs/$name.txt" 2>&1; then
+              printf '%s\tPASS\n' "$name" | tee -a dist/probe-results.tsv
+              return 0
+            else
+              printf '%s\tFAIL\n' "$name" | tee -a dist/probe-results.tsv
+              return 1
+            fi
+          }
+          probe basic -std=c++17
+          mode=-std=c++20
