@@ -1,65 +1,96 @@
-name: OpenRCT2 PS4 - Engine Import v0.0.2a
+name: OpenRCT2 PS4 - Engine Compatibility v0.0.3
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  engine-import:
+  engine-compat:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Import sources
+      - name: Import pinned engine and prepare probes
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist probes
+          mkdir -p dist probes compat objects
           git clone --depth 1 --branch v0.5.5 https://github.com/OpenRCT2/OpenRCT2.git engine
-          git clone --depth 1 https://github.com/lowbit/ps5-openrct2.git ps5-reference
+          test "$(git -C engine rev-parse HEAD)" = 8694e3483690323b6a75fa7264b6c58116f51f31
           git -C engine rev-parse HEAD > dist/engine-commit.txt
-          git -C ps5-reference rev-parse HEAD > dist/ps5-commit.txt
-          find ps5-reference/patches -type f | sort > dist/ps5-patches.txt
-          grep -nE 'find_package|pkg_check_modules|CMAKE_CXX_STANDARD|^option\(' engine/CMakeLists.txt > dist/dependencies.txt || true
-          printf '%s\n' 'int add(int a,int b){return a+b;}' > probes/basic.cpp
-          printf '%s\n' 'template<class T> concept Addable = requires(T t){t+t;};' 'static_assert(Addable<int>);' > probes/cxx20.cpp
-          for h in source_location span bit charconv filesystem optional string_view memory thread atomic; do
+          for h in atomic bit charconv filesystem memory optional source_location span string_view thread; do
             printf '#include <%s>\n' "$h" > "probes/$h.cpp"
           done
+          printf '%s\n' 'int add(int a,int b){return a+b;}' > probes/basic.cpp
+          printf '%s\n' 'template<class T> concept Addable = requires(T t){t+t;};' 'static_assert(Addable<int>);' > probes/cxx20.cpp
           printf '#include <SDL2/SDL.h>\n' > probes/sdl.cpp
           printf '#include "openrct2/core/Guard.hpp"\n' > probes/guard.cpp
           printf '#include "openrct2/core/String.hpp"\n' > probes/string.cpp
-      - name: Run PS4 compiler tests
-        run: |
+          cat > probes/location_api.cpp <<'CPP'
+          #include <source_location>
+          constexpr auto loc = std::source_location::current();
+          static_assert(loc.line() > 0);
+          static_assert(loc.file_name()[0] != 0);
+          constexpr unsigned capture(std::source_location s = std::source_location::current()) { return s.line(); }
+          static_assert(capture() == __LINE__);
+          CPP
+          cat > probes/library_api.cpp <<'CPP'
+          #include <atomic>
+          #include <memory>
+          #include <optional>
+          #include <span>
+          #include <string_view>
+          #include <charconv>
+          int test_api() {
+            int data[] = {1,2};
+            std::span<int> span(data);
+            std::atomic<int> value{1};
+            std::optional<int> opt = span[0];
+            auto ptr = std::make_unique<int>(*opt);
+            std::string_view view("42");
+            int parsed = 0;
+            auto result = std::from_chars(view.data(), view.data()+view.size(), parsed);
+            return result.ec == std::errc{} ? *ptr + value.load() + parsed : -1;
+          }
+          CPP
+          cat > probes/posix_api.cpp <<'CPP'
+          #include <time.h>
+          #include <locale.h>
+          #include <stdio.h>
+          auto sleep_symbol = &nanosleep;
+          auto locale_symbol = &uselocale;
+          auto printf_symbol = &vasprintf;
+          CPP
+          # Experimental subset, isolated from the SDK and upstream engine.
+          cat > compat/source_location <<'CPP'
+          #pragma once
+          namespace std {
+          class source_location {
+            const char* file_ = "";
+            const char* function_ = "";
+            unsigned line_ = 0;
+            unsigned column_ = 0;
+          public:
+            constexpr source_location() noexcept = default;
+            static constexpr source_location current(
+                const char* file = __builtin_FILE(),
+                const char* function = __builtin_FUNCTION(),
+                unsigned line = __builtin_LINE(),
+          #if __has_builtin(__builtin_COLUMN)
+                unsigned column = __builtin_COLUMN()
+          #else
+                unsigned column = 0
+          #endif
+                ) noexcept {
+              source_location loc;
+              loc.file_ = file; loc.function_ = function;
+              loc.line_ = line; loc.column_ = column;
+              return loc;
+            }
+            constexpr const char* file_name() const noexcept { return file_; }
+            constexpr const char* function_name() const noexcept { return function_; }
+            constexpr unsigned line() const noexcept { return line_; }
+            constexpr unsigned column() const noexcept { return column_; }
+          };
+          }
+          CPP
+          cat > probes/run.sh <<'BASH'
+          #!/usr/bin/env bash
           set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/workspace" -w /workspace openorbisofficial/toolchain:v0.5.1 bash -ec '
-            sdk=${OO_PS4_TOOLCHAIN:?}
-            clang++ --version > dist/compiler.txt
-            ls -la "$sdk/lib" > dist/sdk-libraries.txt
-            resource=$(clang++ -print-resource-dir)
-            flags=(-cc1 -triple x86_64-pc-freebsd-elf -I"$sdk/include" -I"$sdk/include/c++/v1" -I/workspace/engine/src -internal-isystem "$resource/include" -emit-obj)
-            for f in probes/*.cpp; do
-              n=$(basename "$f" .cpp)
-              mode=-std=c++20
-              if [[ "$n" == basic ]]; then mode=-std=c++17; fi
-              if clang++ "${flags[@]}" "$mode" -o "probes/$n.o" "$f" > "dist/$n.log" 2>&1; then
-                echo "$n PASS"
-              else
-                echo "$n FAIL"
-              fi
-            done | tee dist/results.txt
-            test -s dist/results.txt
-          '
-      - name: Show results
-        if: always()
-        run: |
-          if test -s dist/results.txt; then
-            cat dist/results.txt | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'No compiler results; inspect Run PS4 compiler tests.' | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Upload diagnostic reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: OpenRCT2-PS4-Engine-Reports-v0.0.2a
-          path: dist/
-          if-no-files-found: error
-          retention-days: 7
-# END OF WORKFLOW v0.0.2a
