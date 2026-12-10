@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Diagnostic v0.0.1
+name: OpenRCT2 PS4 - Diagnostic v0.0.1a
 
 on:
   workflow_dispatch:
@@ -21,6 +21,10 @@ jobs:
           cat > SDL2/main.cpp <<'CPP'
           #include <SDL2/SDL.h>
           #include <cstdio>
+          #include <sstream>
+
+          // Required by OpenOrbis samples/_common/log.h.
+          std::stringstream debugLogStream;
 
           int main(int argc, char** argv) {
               (void)argc; (void)argv;
@@ -98,13 +102,13 @@ jobs:
           shopt -s nullglob
           packages=(dist/*.pkg)
           test "${#packages[@]}" -eq 1
-          mv "${packages[0]}" dist/OpenRCT2-PS4-Diagnostic-v0.0.1.pkg
-          test -s dist/OpenRCT2-PS4-Diagnostic-v0.0.1.pkg
+          mv "${packages[0]}" dist/OpenRCT2-PS4-Diagnostic-v0.0.1a.pkg
+          test -s dist/OpenRCT2-PS4-Diagnostic-v0.0.1a.pkg
           (cd dist && sha256sum *.pkg > SHA256SUMS.txt)
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: OpenRCT2-PS4-Diagnostic-v0.0.1
+          name: OpenRCT2-PS4-Diagnostic-v0.0.1a
           path: dist/
           if-no-files-found: error
           retention-days: 7
