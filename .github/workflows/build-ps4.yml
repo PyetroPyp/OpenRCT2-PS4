@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Engine Compatibility v0.0.3
+name: OpenRCT2 PS4 - Compatibility v0.0.3a
 on: workflow_dispatch
 permissions:
   contents: read
@@ -7,90 +7,66 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Import pinned engine and prepare probes
+      - name: Import engine and prepare tests
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p dist probes compat objects
+          mkdir -p probes compat dist objects
           git clone --depth 1 --branch v0.5.5 https://github.com/OpenRCT2/OpenRCT2.git engine
-          test "$(git -C engine rev-parse HEAD)" = 8694e3483690323b6a75fa7264b6c58116f51f31
-          git -C engine rev-parse HEAD > dist/engine-commit.txt
+          git -C engine rev-parse HEAD | tee dist/engine.txt
+          test "$(cat dist/engine.txt)" = 8694e3483690323b6a75fa7264b6c58116f51f31
           for h in atomic bit charconv filesystem memory optional source_location span string_view thread; do
             printf '#include <%s>\n' "$h" > "probes/$h.cpp"
           done
-          printf '%s\n' 'int add(int a,int b){return a+b;}' > probes/basic.cpp
-          printf '%s\n' 'template<class T> concept Addable = requires(T t){t+t;};' 'static_assert(Addable<int>);' > probes/cxx20.cpp
           printf '#include <SDL2/SDL.h>\n' > probes/sdl.cpp
           printf '#include "openrct2/core/Guard.hpp"\n' > probes/guard.cpp
           printf '#include "openrct2/core/String.hpp"\n' > probes/string.cpp
-          cat > probes/location_api.cpp <<'CPP'
-          #include <source_location>
-          constexpr auto loc = std::source_location::current();
-          static_assert(loc.line() > 0);
-          static_assert(loc.file_name()[0] != 0);
-          constexpr unsigned capture(std::source_location s = std::source_location::current()) { return s.line(); }
-          static_assert(capture() == __LINE__);
-          CPP
-          cat > probes/library_api.cpp <<'CPP'
-          #include <atomic>
-          #include <memory>
-          #include <optional>
-          #include <span>
-          #include <string_view>
-          #include <charconv>
-          int test_api() {
-            int data[] = {1,2};
-            std::span<int> span(data);
-            std::atomic<int> value{1};
-            std::optional<int> opt = span[0];
-            auto ptr = std::make_unique<int>(*opt);
-            std::string_view view("42");
-            int parsed = 0;
-            auto result = std::from_chars(view.data(), view.data()+view.size(), parsed);
-            return result.ec == std::errc{} ? *ptr + value.load() + parsed : -1;
-          }
-          CPP
-          cat > probes/posix_api.cpp <<'CPP'
-          #include <time.h>
-          #include <locale.h>
-          #include <stdio.h>
-          auto sleep_symbol = &nanosleep;
-          auto locale_symbol = &uselocale;
-          auto printf_symbol = &vasprintf;
-          CPP
-          # Experimental subset, isolated from the SDK and upstream engine.
+          printf '%s\n' 'template<class T> concept Addable = requires(T t){t+t;};' 'static_assert(Addable<int>);' > probes/cxx20.cpp
+          printf '%s\n' '#include <source_location>' 'constexpr unsigned f(std::source_location s=std::source_location::current()){return s.line();}' 'static_assert(f()==__LINE__);' > probes/location_api.cpp
+          printf '%s\n' '#include <time.h>' '#include <locale.h>' '#include <stdio.h>' 'int main(){timespec t{}; nanosleep(&t,nullptr); auto l=newlocale(LC_ALL_MASK,"C",nullptr); if(l) uselocale(l); char* p=nullptr; return asprintf(&p,"%d",1)<0;}' > probes/posix.cpp
           cat > compat/source_location <<'CPP'
           #pragma once
           namespace std {
-          class source_location {
-            const char* file_ = "";
-            const char* function_ = "";
-            unsigned line_ = 0;
-            unsigned column_ = 0;
-          public:
-            constexpr source_location() noexcept = default;
-            static constexpr source_location current(
-                const char* file = __builtin_FILE(),
-                const char* function = __builtin_FUNCTION(),
-                unsigned line = __builtin_LINE(),
-          #if __has_builtin(__builtin_COLUMN)
-                unsigned column = __builtin_COLUMN()
-          #else
-                unsigned column = 0
-          #endif
-                ) noexcept {
-              source_location loc;
-              loc.file_ = file; loc.function_ = function;
-              loc.line_ = line; loc.column_ = column;
-              return loc;
-            }
-            constexpr const char* file_name() const noexcept { return file_; }
-            constexpr const char* function_name() const noexcept { return function_; }
-            constexpr unsigned line() const noexcept { return line_; }
-            constexpr unsigned column() const noexcept { return column_; }
+          struct source_location {
+            const char* f=""; const char* fn=""; unsigned l=0;
+            static constexpr source_location current(const char* f=__builtin_FILE(),const char* fn=__builtin_FUNCTION(),unsigned l=__builtin_LINE()) noexcept {return {f,fn,l};}
+            constexpr const char* file_name() const noexcept {return f;}
+            constexpr const char* function_name() const noexcept {return fn;}
+            constexpr unsigned line() const noexcept {return l;}
+            constexpr unsigned column() const noexcept {return 0;}
           };
           }
           CPP
-          cat > probes/run.sh <<'BASH'
-          #!/usr/bin/env bash
+      - name: Compile probes and engine objects
+        shell: bash
+        run: |
           set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -ec '
+            s=${OO_PS4_TOOLCHAIN:?}; r=$(clang++ -print-resource-dir)
+            clang++ --version > dist/compiler.txt
+            flags=(-cc1 -triple x86_64-pc-freebsd-elf -munwind-tables -I"$s/include" -I"$s/include/c++/v1" -I/w/engine/src -internal-isystem "$r/include" -fuse-init-array -emit-obj -std=c++20)
+            fix=(-D_GNU_SOURCE -fexceptions -fcxx-exceptions)
+            probe(){
+              local p=$1 n=$2 f=$3; shift 3
+              local result=FAIL
+              if clang++ "${flags[@]}" "$@" -o "objects/$p-$n.o" "$f" > "dist/$p-$n.log" 2>&1; then result=PASS; fi
+              echo "$p $n $result" | tee -a dist/results.txt
+            }
+            for f in probes/*.cpp; do
+              n=$(basename "$f" .cpp)
+              probe base "$n" "$f"
+              probe fixed "$n" "$f" "${fix[@]}"
+              probe compat "$n" "$f" -I/w/compat "${fix[@]}"
+            done
+            for n in Guard String; do probe engine "$n" "engine/src/openrct2/core/$n.cpp" -I/w/compat "${fix[@]}"; done
+            test "$(wc -l < dist/results.txt)" -eq 50
+          '
+      - name: Publish results
+        run: cat dist/results.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: OpenRCT2-PS4-Compatibility-v0.0.3a
+          path: dist/
+          if-no-files-found: error
+# END v0.0.3a
