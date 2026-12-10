@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Diagnostic v0.0.1a
+name: OpenRCT2 PS4 - SDL Baseline v0.0.1b
 
 on:
   workflow_dispatch:
@@ -17,98 +17,31 @@ jobs:
           git clone --depth 1 --branch v0.5.1 https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain.git upstream
           mkdir -p dist
           cd upstream/samples/SDL2
-          rm -f SDL2/*.cpp
-          cat > SDL2/main.cpp <<'CPP'
-          #include <SDL2/SDL.h>
-          #include <cstdio>
-          #include <sstream>
-
-          // Required by OpenOrbis samples/_common/log.h.
-          std::stringstream debugLogStream;
-
-          int main(int argc, char** argv) {
-              (void)argc; (void)argv;
-              if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) != 0) {
-                  std::printf("SDL_Init: %s\n", SDL_GetError());
-                  return 1;
-              }
-              SDL_Window* window = SDL_CreateWindow("OpenRCT2 PS4 test",
-                  SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 1920, 1080, 0);
-              if (!window) { SDL_Quit(); return 2; }
-              SDL_Surface* surface = SDL_GetWindowSurface(window);
-              if (!surface) { SDL_DestroyWindow(window); SDL_Quit(); return 3; }
-              SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
-              if (!renderer) { SDL_DestroyWindow(window); SDL_Quit(); return 4; }
-              SDL_Joystick* pad = nullptr;
-              int x = 960, y = 540;
-              bool running = true;
-              while (running) {
-                  SDL_Event event;
-                  while (SDL_PollEvent(&event)) {
-                      if (event.type == SDL_QUIT) running = false;
-                  }
-                  if (pad && !SDL_JoystickGetAttached(pad)) {
-                      SDL_JoystickClose(pad); pad = nullptr;
-                  }
-                  if (!pad && SDL_NumJoysticks() > 0) pad = SDL_JoystickOpen(0);
-                  SDL_JoystickUpdate();
-                  bool pressed = false;
-                  if (pad) {
-                      if (SDL_JoystickNumAxes(pad) >= 2) {
-                          int ax = SDL_JoystickGetAxis(pad, 0);
-                          int ay = SDL_JoystickGetAxis(pad, 1);
-                          if (ax > 5000 || ax < -5000) x += ax / 4096;
-                          if (ay > 5000 || ay < -5000) y += ay / 4096;
-                      }
-                      for (int i = 0; i < SDL_JoystickNumButtons(pad); ++i)
-                          if (SDL_JoystickGetButton(pad, i)) pressed = true;
-                  }
-                  if (x < 50) x = 50;
-                  if (x > 1870) x = 1870;
-                  if (y < 50) y = 50;
-                  if (y > 1030) y = 1030;
-                  SDL_SetRenderDrawColor(renderer, 18, 25, 40, 255);
-                  SDL_RenderClear(renderer);
-                  SDL_Rect video = {80, 80, 1760, 36};
-                  SDL_SetRenderDrawColor(renderer, 45, 185, 100, 255);
-                  SDL_RenderFillRect(renderer, &video);
-                  SDL_Rect controller = {80, 140, 1760, 36};
-                  SDL_SetRenderDrawColor(renderer, pad ? 45 : 210, pad ? 185 : 65, 75, 255);
-                  SDL_RenderFillRect(renderer, &controller);
-                  SDL_Rect cursor = {x - 50, y - 50, 100, 100};
-                  SDL_SetRenderDrawColor(renderer, 255, pressed ? 190 : 255, pressed ? 40 : 255, 255);
-                  SDL_RenderFillRect(renderer, &cursor);
-                  SDL_RenderPresent(renderer);
-                  SDL_UpdateWindowSurface(window);
-                  SDL_Delay(16);
-              }
-              if (pad) SDL_JoystickClose(pad);
-              SDL_DestroyRenderer(renderer);
-              SDL_DestroyWindow(window);
-              SDL_Quit();
-              return 0;
-          }
-          CPP
-      - name: Compile and package diagnostic
+          # Preserve the upstream SDL2 sample and all its initialization code.
+          test -s SDL2/main.cpp
+          git diff --exit-code -- SDL2
+      - name: Compile and package original SDL sample
         shell: bash
         run: |
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$PWD:/workspace" -w /workspace \
             openorbisofficial/toolchain:v0.5.1 \
             bash -ec 'cd upstream/samples/SDL2
+              rm -f eboot.bin
+              rm -rf SDL2/x64/Debug
               make COMMONDIR=/workspace/upstream/samples/_common
               test -s eboot.bin
               PkgTool.Core pkg_build pkg/pkg.gp4 /workspace/dist'
           shopt -s nullglob
           packages=(dist/*.pkg)
           test "${#packages[@]}" -eq 1
-          mv "${packages[0]}" dist/OpenRCT2-PS4-Diagnostic-v0.0.1a.pkg
-          test -s dist/OpenRCT2-PS4-Diagnostic-v0.0.1a.pkg
+          mv "${packages[0]}" dist/OpenRCT2-PS4-SDL-Baseline-v0.0.1b.pkg
+          test -s dist/OpenRCT2-PS4-SDL-Baseline-v0.0.1b.pkg
           (cd dist && sha256sum *.pkg > SHA256SUMS.txt)
       - name: Upload package
         uses: actions/upload-artifact@v4
         with:
-          name: OpenRCT2-PS4-Diagnostic-v0.0.1a
+          name: OpenRCT2-PS4-SDL-Baseline-v0.0.1b
           path: dist/
           if-no-files-found: error
           retention-days: 7
