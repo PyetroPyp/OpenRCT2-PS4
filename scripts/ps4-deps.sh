@@ -29,7 +29,7 @@ if [[ $0 == *c++ ]]; then cc=clang++; inc=(-I"$s/include/c++/v1"); fi
 r=$($cc -print-resource-dir)
 flags=(--target=x86_64-pc-freebsd-elf -nostdinc "${inc[@]}" -I"$s/include" -isystem "$r/include" -D_GNU_SOURCE -fPIC)
 for arg in "$@"; do
-  case "$arg" in -c|-E|-S|-M|-MM|-fsyntax-only) exec "$cc" "${flags[@]}" "$@";; esac
+  case "$arg" in --version|-dumpversion|-dumpmachine|-print-resource-dir) exec "$cc" "${flags[@]}" "$@";; -c|-E|-S|-M|-MM|-fsyntax-only) exec "$cc" "${flags[@]}" "$@";; esac
 done
 rt=(); if [[ -n $PS4_RT ]]; then rt=("$PS4_RT"); fi
 exec "$cc" "${flags[@]}" -fuse-ld=lld -nostdlib -pie -Wl,--eh-frame-hdr,-T,"$s/link.x" -L"$s/lib" "$@" "$s/lib/crt1.o" -Wl,--start-group -lc++ -lc -lkernel "${rt[@]}" -Wl,--end-group
@@ -39,8 +39,8 @@ ln -sf ps4-cc wrappers/ps4-c++
 cc=$root/wrappers/ps4-cc; cxx=$root/wrappers/ps4-c++
 ar=$(command -v llvm-ar || command -v ar); ranlib=$(command -v llvm-ranlib || command -v ranlib)
 export CC="$cc" CXX="$cxx" AR="$ar" RANLIB="$ranlib"
-# Build static zlib using CMake; no executable try-run.
-if (set -e; curl -fLsS --retry 3 -o zlib.tgz https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz && echo 'bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16  zlib.tgz' | sha256sum -c - && tar -xzf zlib.tgz && cmake -S zlib-1.3.2 -B zbuild -DCMAKE_SYSTEM_NAME=FreeBSD -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY -DCMAKE_C_COMPILER="$cc" -DCMAKE_AR="$ar" -DCMAKE_RANLIB="$ranlib" -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$root/prefix" && cmake --build zbuild -j4 && cmake --install zbuild && test -f prefix/lib/libz.a) >dist/zlib.log 2>&1; then report 'dependency zlib' PASS; else report 'dependency zlib' FAIL; fi
+# zlib is downloaded and verified on the runner. Build only the static archive.
+if (cd zlib-1.3.2 && CHOST=x86_64-unknown-freebsd ./configure --static --prefix="$root/prefix" && make -j4 libz.a && mkdir -p "$root/prefix/lib" "$root/prefix/include" && cp libz.a "$root/prefix/lib/" && cp zlib.h zconf.h "$root/prefix/include/" && test -s "$root/prefix/lib/libz.a") >dist/zlib.log 2>&1; then report 'dependency zlib' PASS; else report 'dependency zlib' FAIL; fi
 # ICU configure/build lives in a separate script to keep each file below 4 KB.
 if bash scripts/ps4-icu.sh >dist/icu.log 2>&1; then report 'dependency ICU' PASS; else report 'dependency ICU' FAIL; fi
-# END ps4-deps.sh
+# END ps4-deps.sh v0.0.5a
