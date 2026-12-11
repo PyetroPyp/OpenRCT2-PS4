@@ -87,7 +87,9 @@ add_library(ps4-engine-core OBJECT
   "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/Guard.cpp"
   "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/String.cpp"
   "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/UTF8.cpp"
-  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/StringBuilder.cpp")
+  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/StringBuilder.cpp"
+  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/Console.cpp"
+  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/Diagnostics.cpp")
 target_compile_features(ps4-engine-core PRIVATE cxx_std_20)
 target_compile_definitions(ps4-engine-core PRIVATE U_STATIC_IMPLEMENTATION)
 target_include_directories(ps4-engine-core PRIVATE
@@ -131,7 +133,7 @@ DependencyProbe ps4_dependency_probe;
 CPP
 if (cmake -S probes/cmake-smoke -B cmake-smoke-build -DCMAKE_TOOLCHAIN_FILE="$root/cmake/PS4Toolchain.cmake" &&
     cmake --build cmake-smoke-build --parallel 4 &&
-    test "$(find cmake-smoke-build/CMakeFiles/ps4-engine-core.dir -name '*.o' -type f -size +0c | wc -l)" -eq 4 &&
+    test "$(find cmake-smoke-build/CMakeFiles/ps4-engine-core.dir -name '*.o' -type f -size +0c | wc -l)" -eq 6 &&
     mkdir -p objects/cmake-engine &&
     find cmake-smoke-build/CMakeFiles/ps4-engine-core.dir -name '*.o' -type f -exec cp {} objects/cmake-engine/ \; &&
     readelf -h cmake-smoke-build/ps4-smoke &&
