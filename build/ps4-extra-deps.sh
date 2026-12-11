@@ -36,7 +36,31 @@ int main(void) {
 C
 for name in zstd png; do
   libs=("$root/prefix/lib/lib$name.a")
-  if [[ $name == png ]]; then libs+=("$root/prefix/lib/libz.a"); fi
+  if [[ $name == png ]]; then
+    libs+=("$root/prefix/lib/libz.a")
+    # Inspect SDK exports and try its native C runtime rather than disabling libpng error recovery.
+    {
+      for lib in "$s"/lib/libc.a "$s"/lib/libSceLibcInternal.* "$s"/lib/libkernel.*; do
+        [[ -f "$lib" ]] || continue
+        echo "--- $lib ---"
+        nm -A --defined-only "$lib" 2>/dev/null | grep -E '[[:space:]](_?setjmp|_?longjmp)
+  if "$cc" -I"$root/prefix/include" "probes/$name-link.c" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "objects/$name-link.elf" >"dist/$name-link.log" 2>&1 && readelf -h "objects/$name-link.elf" >>"dist/$name-link.log" 2>&1; then report "link $name" PASS; else report "link $name" FAIL; fi
+done
+r=$(clang++ -print-resource-dir)
+if clang++ -cc1 -triple x86_64-pc-freebsd-elf -munwind-tables -I/w/compat -I"$s/include" -I"$s/include/c++/v1" -I/w/engine/src -I/w/engine/src/thirdparty -I/w/prefix/include -internal-isystem "$r/include" -fuse-init-array -emit-obj -std=c++20 -fno-char8_t -D_GNU_SOURCE -DOPENRCT2_PS4 -fexceptions -fcxx-exceptions -o objects/Compression.o engine/src/openrct2/core/Compression.cpp >dist/engine-Compression.log 2>&1; then report 'engine Compression' PASS; else report 'engine Compression' FAIL; fi
+# END v0.0.6b1
+ || true
+        nm -D -A --defined-only "$lib" 2>/dev/null | grep -E '[[:space:]](_?setjmp|_?longjmp)
+  if "$cc" -I"$root/prefix/include" "probes/$name-link.c" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "objects/$name-link.elf" >"dist/$name-link.log" 2>&1 && readelf -h "objects/$name-link.elf" >>"dist/$name-link.log" 2>&1; then report "link $name" PASS; else report "link $name" FAIL; fi
+done
+r=$(clang++ -print-resource-dir)
+if clang++ -cc1 -triple x86_64-pc-freebsd-elf -munwind-tables -I/w/compat -I"$s/include" -I"$s/include/c++/v1" -I/w/engine/src -I/w/engine/src/thirdparty -I/w/prefix/include -internal-isystem "$r/include" -fuse-init-array -emit-obj -std=c++20 -fno-char8_t -D_GNU_SOURCE -DOPENRCT2_PS4 -fexceptions -fcxx-exceptions -o objects/Compression.o engine/src/openrct2/core/Compression.cpp >dist/engine-Compression.log 2>&1; then report 'engine Compression' PASS; else report 'engine Compression' FAIL; fi
+# END v0.0.6b
+ || true
+      done
+    } >dist/png-runtime-symbols.log
+    libs+=(-lSceLibcInternal)
+  fi
   if "$cc" -I"$root/prefix/include" "probes/$name-link.c" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "objects/$name-link.elf" >"dist/$name-link.log" 2>&1 && readelf -h "objects/$name-link.elf" >>"dist/$name-link.log" 2>&1; then report "link $name" PASS; else report "link $name" FAIL; fi
 done
 r=$(clang++ -print-resource-dir)
