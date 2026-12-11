@@ -13,10 +13,10 @@ opts=(--disable-shared --enable-static --disable-tests --disable-samples --disab
 ) >dist/icu-host.log 2>&1 || { tail -60 dist/icu-host.log; exit 1; }
 # PS4 libc++ lacks these std math overloads; use Clang's equivalent builtins.
 # Apply after host tools are built, so only the target compilation changes.
-src="$root/icu/source/i18n/decimfmt.cpp"
-grep -q 'std::isnan(input)' "$src"
-grep -q 'std::signbit(input)' "$src"
-sed -i 's/std::isnan(input)/__builtin_isnan(input)/g; s/std::signbit(input)/__builtin_signbit(input)/g' "$src"
+# Apply consistently to the ICU C++ sources, not just the first failing file.
+# Keep a report of the affected calls. Builtins preserve NaN, infinity and signed zero.
+grep -REn 'std::(isnan|signbit|isfinite|isinf)[[:space:]]*\(' "$root/icu/source/common" "$root/icu/source/i18n" > dist/icu-math-calls.txt
+find "$root/icu/source/common" "$root/icu/source/i18n" -type f \( -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) -exec sed -i -E 's/std::(isnan|signbit|isfinite|isinf)([[:space:]]*\()/__builtin_\1\2/g' {} +
 (
   cd icu-target
   export CFLAGS='-O2 -DU_STATIC_IMPLEMENTATION -DU_CHARSET_IS_UTF8=1 -DU_HAVE_NL_LANGINFO_CODESET=0 -DU_PLATFORM=U_PF_BSD -DU_IS_BIG_ENDIAN=0'
@@ -26,4 +26,4 @@ sed -i 's/std::isnan(input)/__builtin_isnan(input)/g; s/std::signbit(input)/__bu
   make install
 ) >dist/icu-target.log 2>&1 || { tail -60 dist/icu-target.log; exit 1; }
 for lib in icuuc icudata icui18n; do test -f "prefix/lib/lib$lib.a"; done
-# END ps4-icu.sh v0.0.5c
+# END ps4-icu.sh v0.0.5d
