@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Dependencies v0.0.5
+name: OpenRCT2 PS4 - Dependencies v0.0.5a
 on: workflow_dispatch
 permissions:
   contents: read
@@ -16,14 +16,16 @@ jobs:
           git clone --depth 1 --branch v0.5.5 https://github.com/OpenRCT2/OpenRCT2.git engine
           test "$(git -C engine rev-parse HEAD)" = 8694e3483690323b6a75fa7264b6c58116f51f31
           sed -i '/^#ifndef OPENRCT2_PLATFORM/i #if defined(OPENRCT2_PS4)\n    #define OPENRCT2_PLATFORM "PS4"\n#endif' engine/src/openrct2/Version.h
-          git -C engine diff > dist/ps4.patch
           curl -fLsS --retry 3 -o icu.tgz https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz
           echo '3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0  icu.tgz' | sha256sum -c -
           tar -xzf icu.tgz
-          curl -fLsS --retry 3 -o icu-data.zip https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-data.zip
-          echo '9d8b3899096aeb83e4e21ef8a40fec9e03b28db18c48452efac882ce25a91e27  icu-data.zip' | sha256sum -c -
-          rm -rf icu/source/data
-          unzip -q icu-data.zip -d icu/source
+          find icu/source/data/in -name '*.dat' -print | tee dist/icu-data.txt
+          test -s dist/icu-data.txt
+          curl -fLsS --retry 3 -o zlib.tgz https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
+          echo 'bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16  zlib.tgz' | sha256sum -c -
+          tar -xzf zlib.tgz
+          sed -i '/^#if SFL_CPP_VERSION >= SFL_CPP_14/i #if defined(OPENRCT2_PS4) && !__has_include(<ranges>)\n#undef SFL_CPP_VERSION\n#define SFL_CPP_VERSION SFL_CPP_17\n#endif\n' engine/src/thirdparty/sfl/detail/cpp.hpp
+          git -C engine diff > dist/ps4.patch
           cat > compat/source_location <<'CPP'
           #pragma once
           namespace std {
@@ -59,15 +61,18 @@ jobs:
             echo 'No results; inspect earlier steps.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
+          for f in dist/engine-Console.log dist/zlib.log dist/icu.log; do
+            if test -s "$f"; then echo "--- $f ---"; tail -35 "$f"; fi
+          done
           if grep -q 'FAIL' dist/results.txt; then exit 1; fi
           test "$(wc -l < dist/results.txt)" -eq 9
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Dependencies-v0.0.5
+          name: OpenRCT2-PS4-Dependencies-v0.0.5a
           path: |
             dist/
             objects/
             prefix/
           if-no-files-found: error
-# END v0.0.5
+# END v0.0.5a
