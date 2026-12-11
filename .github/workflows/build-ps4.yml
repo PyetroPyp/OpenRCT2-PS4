@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Dependencies v0.0.6e
+name: OpenRCT2 PS4 - Dependencies v0.0.6f
 on:
   workflow_dispatch:
   push:
@@ -8,6 +8,7 @@ on:
       - 'scripts/**'
       - 'build/**/*.sh'
       - 'cmake/**/*.sh'
+      - 'platform/**/*.sh'
 concurrency:
   group: ps4-build-${{ github.ref }}
   cancel-in-progress: false
@@ -59,6 +60,7 @@ jobs:
           bash -n build/audio/ps4-audio-deps.sh
           bash -n build/flac/ps4-flac-deps.sh
           bash -n cmake/ps4-archives.sh
+          bash -n platform/ps4-sdl-probes.sh
           git clone --depth 1 --branch v5.8.1 https://github.com/tukaani-project/xz.git vendor-xz
           test "$(git -C vendor-xz rev-parse HEAD)" = a522a226545730551f7e7c2685fab27cf567746c
           git clone --depth 1 --branch v1.11.4 https://github.com/nih-at/libzip.git vendor-zip
@@ -90,7 +92,7 @@ jobs:
         if: always() && steps.prepare.outcome == 'success'
         run: |
           set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'export PATH=/w/host-cmake/bin:"$PATH"; cmake --version && bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh && bash build/flac/ps4-flac-deps.sh && bash cmake/ps4-archives.sh'
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'export PATH=/w/host-cmake/bin:"$PATH"; cmake --version && bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh && bash build/flac/ps4-flac-deps.sh && bash cmake/ps4-archives.sh && bash platform/ps4-sdl-probes.sh'
       - name: Report results
         if: always()
         run: |
@@ -100,18 +102,18 @@ jobs:
             echo 'No results; inspect earlier steps.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log dist/flac.log dist/flac-link.log dist/lzma.log dist/zip.log dist/lzma-link.log dist/zip-link.log; do
+          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log dist/flac.log dist/flac-link.log dist/lzma.log dist/zip.log dist/lzma-link.log dist/zip-link.log dist/sdl-*.log; do
             if test -s "$f"; then echo "--- $f ---"; tail -35 "$f"; fi
           done
           if grep -q 'FAIL' dist/results.txt; then exit 1; fi
-          test "$(wc -l < dist/results.txt)" -eq 29
+          test "$(wc -l < dist/results.txt)" -eq 32
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Dependencies-v0.0.6e
+          name: OpenRCT2-PS4-Dependencies-v0.0.6f
           path: |
             dist/
             objects/
             prefix/
           if-no-files-found: error
-# END v0.0.6e
+# END v0.0.6f
