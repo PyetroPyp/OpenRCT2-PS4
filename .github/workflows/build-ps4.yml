@@ -106,7 +106,7 @@ jobs:
             if test -s "$f"; then echo "--- $f ---"; tail -35 "$f"; fi
           done
           if grep -q 'FAIL' dist/results.txt; then exit 1; fi
-          test "$(wc -l < dist/results.txt)" -eq 32
+          test "$(wc -l < dist/results.txt)" -eq 33
       - uses: actions/upload-artifact@v4
         if: always()
         with:
