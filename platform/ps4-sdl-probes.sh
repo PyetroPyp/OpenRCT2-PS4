@@ -81,7 +81,21 @@ cat >probes/cmake-smoke/CMakeLists.txt <<'CMAKE'
 cmake_minimum_required(VERSION 3.16)
 project(PS4Smoke LANGUAGES C CXX)
 add_executable(ps4-smoke ../sdl-video.cpp ../sdl-thread-compat.cpp)
-target_compile_features(ps4-smoke PRIVATE cxx_std_17)
+target_compile_features(ps4-smoke PRIVATE cxx_std_20)
+# Compile original engine translation units through CMake, independently of the legacy cc1 probes.
+add_library(ps4-engine-core OBJECT
+  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/Guard.cpp"
+  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/String.cpp"
+  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/UTF8.cpp"
+  "${PS4_PROJECT_ROOT}/engine/src/openrct2/core/StringBuilder.cpp")
+target_compile_features(ps4-engine-core PRIVATE cxx_std_20)
+target_compile_definitions(ps4-engine-core PRIVATE U_STATIC_IMPLEMENTATION)
+target_include_directories(ps4-engine-core PRIVATE
+  "${PS4_PROJECT_ROOT}/compat"
+  "${PS4_PROJECT_ROOT}/engine/src"
+  "${PS4_PROJECT_ROOT}/engine/src/thirdparty"
+  "${PS4_PROJECT_ROOT}/prefix/include")
+add_dependencies(ps4-smoke ps4-engine-core)
 # Resolve dependencies from the target prefix, not the host.
 foreach(lib IN ITEMS z zstd png16 ogg vorbis vorbisfile FLAC lzma zip icuuc icui18n icudata)
   find_library(PS4_${lib}_LIBRARY NAMES ${lib} PATHS "${PS4_PROJECT_ROOT}/prefix/lib" NO_DEFAULT_PATH REQUIRED)
@@ -117,5 +131,8 @@ DependencyProbe ps4_dependency_probe;
 CPP
 if (cmake -S probes/cmake-smoke -B cmake-smoke-build -DCMAKE_TOOLCHAIN_FILE="$root/cmake/PS4Toolchain.cmake" &&
     cmake --build cmake-smoke-build --parallel 4 &&
+    test "$(find cmake-smoke-build/CMakeFiles/ps4-engine-core.dir -name '*.o' -type f -size +0c | wc -l)" -eq 4 &&
+    mkdir -p objects/cmake-engine &&
+    find cmake-smoke-build/CMakeFiles/ps4-engine-core.dir -name '*.o' -type f -exec cp {} objects/cmake-engine/ \; &&
     readelf -h cmake-smoke-build/ps4-smoke &&
     cp cmake-smoke-build/ps4-smoke objects/cmake-smoke.elf) >dist/cmake-smoke.log 2>&1; then report 'cmake toolchain' PASS; else report 'cmake toolchain' FAIL; fi
