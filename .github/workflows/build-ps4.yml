@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Dependencies v0.0.6d2
+name: OpenRCT2 PS4 - Dependencies v0.0.6e
 on:
   workflow_dispatch:
   push:
@@ -7,6 +7,7 @@ on:
       - '.github/workflows/build-ps4.yml'
       - 'scripts/**'
       - 'build/**/*.sh'
+      - 'cmake/**/*.sh'
 concurrency:
   group: ps4-build-${{ github.ref }}
   cancel-in-progress: false
@@ -57,6 +58,11 @@ jobs:
           bash -n build/ps4-extra-deps.sh
           bash -n build/audio/ps4-audio-deps.sh
           bash -n build/flac/ps4-flac-deps.sh
+          bash -n cmake/ps4-archives.sh
+          git clone --depth 1 --branch v5.8.1 https://github.com/tukaani-project/xz.git vendor-xz
+          test "$(git -C vendor-xz rev-parse HEAD)" = a522a226545730551f7e7c2685fab27cf567746c
+          git clone --depth 1 --branch v1.11.4 https://github.com/nih-at/libzip.git vendor-zip
+          test "$(git -C vendor-zip rev-parse HEAD)" = 6f8a0cdd24a0dc6cce9dac4a7679da784ab124ea
           # Official portable CMake for the older OpenOrbis container.
           mkdir -p host-cmake
           curl -fLsS --retry 3 -o cmake-3.31.6-linux-x86_64.tar.gz https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz
@@ -84,7 +90,7 @@ jobs:
         if: always() && steps.prepare.outcome == 'success'
         run: |
           set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'export PATH=/w/host-cmake/bin:"$PATH"; cmake --version && bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh && bash build/flac/ps4-flac-deps.sh'
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'export PATH=/w/host-cmake/bin:"$PATH"; cmake --version && bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh && bash build/flac/ps4-flac-deps.sh && bash cmake/ps4-archives.sh'
       - name: Report results
         if: always()
         run: |
@@ -94,18 +100,18 @@ jobs:
             echo 'No results; inspect earlier steps.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log dist/flac.log dist/flac-link.log; do
+          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log dist/flac.log dist/flac-link.log dist/lzma.log dist/zip.log dist/lzma-link.log dist/zip-link.log; do
             if test -s "$f"; then echo "--- $f ---"; tail -35 "$f"; fi
           done
           if grep -q 'FAIL' dist/results.txt; then exit 1; fi
-          test "$(wc -l < dist/results.txt)" -eq 25
+          test "$(wc -l < dist/results.txt)" -eq 29
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Dependencies-v0.0.6d2
+          name: OpenRCT2-PS4-Dependencies-v0.0.6e
           path: |
             dist/
             objects/
             prefix/
           if-no-files-found: error
-# END v0.0.6d2
+# END v0.0.6e
