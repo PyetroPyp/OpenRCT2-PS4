@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Dependencies v0.0.6c
+name: OpenRCT2 PS4 - Dependencies v0.0.6d
 on:
   workflow_dispatch:
   push:
@@ -56,6 +56,9 @@ jobs:
           bash -n build/ps4-integration.sh
           bash -n build/ps4-extra-deps.sh
           bash -n build/audio/ps4-audio-deps.sh
+          bash -n build/flac/ps4-flac-deps.sh
+          git clone --depth 1 --branch 1.5.0 https://github.com/xiph/flac.git vendor-flac
+          test "$(git -C vendor-flac rev-parse HEAD)" = 1507800de4b70e21be71f38caa0d9079d0bc6e45
           git clone --depth 1 --branch v1.3.5 https://github.com/xiph/ogg.git vendor-ogg
           test "$(git -C vendor-ogg rev-parse HEAD)" = e1774cd77f471443541596e09078e78fdc342e4f
           git clone --depth 1 --branch v1.3.7 https://github.com/xiph/vorbis.git vendor-vorbis
@@ -72,7 +75,7 @@ jobs:
         if: always() && steps.prepare.outcome == 'success'
         run: |
           set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh'
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh && bash build/flac/ps4-flac-deps.sh'
       - name: Report results
         if: always()
         run: |
@@ -82,18 +85,18 @@ jobs:
             echo 'No results; inspect earlier steps.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log; do
+          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log dist/flac.log dist/flac-link.log; do
             if test -s "$f"; then echo "--- $f ---"; tail -35 "$f"; fi
           done
           if grep -q 'FAIL' dist/results.txt; then exit 1; fi
-          test "$(wc -l < dist/results.txt)" -eq 23
+          test "$(wc -l < dist/results.txt)" -eq 25
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Dependencies-v0.0.6c
+          name: OpenRCT2-PS4-Dependencies-v0.0.6d
           path: |
             dist/
             objects/
             prefix/
           if-no-files-found: error
-# END v0.0.6c
+# END v0.0.6d
