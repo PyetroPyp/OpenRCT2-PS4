@@ -74,3 +74,17 @@ for name in video input audio; do
   if "$root/wrappers/ps4-c++" -std=c++17 "probes/sdl-$name.cpp" probes/sdl-thread-compat.cpp -Wl,--trace-symbol=__pthread_setcancelstate,--trace-symbol=pthread_setcancelstate -Wl,--start-group -lSDL2 -lSceLibcInternal -lScePad -lSceVideoOut -lSceAudioOut -lSceUserService -lSceSysmodule -Wl,--end-group -o "objects/sdl-$name.elf" >"dist/sdl-$name.log" 2>&1 && readelf -h "objects/sdl-$name.elf" >>"dist/sdl-$name.log" 2>&1; then report "link SDL2-$name" PASS; else report "link SDL2-$name" FAIL; fi
 done
 # END v0.0.6f3
+
+# v0.0.7a: validate the reusable toolchain with an actual cross-linked executable.
+mkdir -p probes/cmake-smoke
+cat >probes/cmake-smoke/CMakeLists.txt <<'CMAKE'
+cmake_minimum_required(VERSION 3.16)
+project(PS4Smoke LANGUAGES C CXX)
+add_executable(ps4-smoke ../sdl-video.cpp ../sdl-thread-compat.cpp)
+target_compile_features(ps4-smoke PRIVATE cxx_std_17)
+target_link_libraries(ps4-smoke PRIVATE -Wl,--start-group SDL2 SceLibcInternal ScePad SceVideoOut SceAudioOut SceUserService SceSysmodule -Wl,--end-group)
+CMAKE
+if (cmake -S probes/cmake-smoke -B cmake-smoke-build -DCMAKE_TOOLCHAIN_FILE="$root/cmake/PS4Toolchain.cmake" &&
+    cmake --build cmake-smoke-build --parallel 4 &&
+    readelf -h cmake-smoke-build/ps4-smoke &&
+    cp cmake-smoke-build/ps4-smoke objects/cmake-smoke.elf) >dist/cmake-smoke.log 2>&1; then report 'cmake toolchain' PASS; else report 'cmake toolchain' FAIL; fi
