@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Dependencies v0.0.6d1
+name: OpenRCT2 PS4 - Dependencies v0.0.6d2
 on:
   workflow_dispatch:
   push:
@@ -61,7 +61,11 @@ jobs:
           mkdir -p host-cmake
           curl -fLsS --retry 3 -o cmake-3.31.6-linux-x86_64.tar.gz https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz
           curl -fLsS --retry 3 -o cmake-checksums.txt https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-SHA-256.txt
-          grep '  cmake-3.31.6-linux-x86_64.tar.gz
+          awk '$2=="cmake-3.31.6-linux-x86_64.tar.gz" {print}' cmake-checksums.txt > cmake-selected.sha256
+          test -s cmake-selected.sha256
+          sha256sum -c cmake-selected.sha256
+          tar -xzf cmake-3.31.6-linux-x86_64.tar.gz -C host-cmake --strip-components=1
+          test -x host-cmake/bin/cmake
           git clone --depth 1 --branch 1.5.0 https://github.com/xiph/flac.git vendor-flac
           test "$(git -C vendor-flac rev-parse HEAD)" = 1507800de4b70e21be71f38caa0d9079d0bc6e45
           git clone --depth 1 --branch v1.3.5 https://github.com/xiph/ogg.git vendor-ogg
@@ -98,56 +102,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Dependencies-v0.0.6d1
+          name: OpenRCT2-PS4-Dependencies-v0.0.6d2
           path: |
             dist/
             objects/
             prefix/
           if-no-files-found: error
-# END v0.0.6d1
- cmake-checksums.txt | sha256sum -c -
-          tar -xzf cmake-3.31.6-linux-x86_64.tar.gz -C host-cmake --strip-components=1
-          test -x host-cmake/bin/cmake
-          git clone --depth 1 --branch 1.5.0 https://github.com/xiph/flac.git vendor-flac
-          test "$(git -C vendor-flac rev-parse HEAD)" = 1507800de4b70e21be71f38caa0d9079d0bc6e45
-          git clone --depth 1 --branch v1.3.5 https://github.com/xiph/ogg.git vendor-ogg
-          test "$(git -C vendor-ogg rev-parse HEAD)" = e1774cd77f471443541596e09078e78fdc342e4f
-          git clone --depth 1 --branch v1.3.7 https://github.com/xiph/vorbis.git vendor-vorbis
-          test "$(git -C vendor-vorbis rev-parse HEAD)" = 0657aee69dec8508a0011f47f3b69d7538e9d262
-          git clone --depth 1 --branch v1.5.7 https://github.com/meta/zstd.git vendor-zstd
-          test "$(git -C vendor-zstd rev-parse HEAD)" = f8745da6ff1ad1e7bab384bd1f9d742439278e99
-          git clone --depth 1 --branch v1.6.59 https://github.com/pnggroup/libpng.git vendor-png
-          test "$(git -C vendor-png rev-parse HEAD)" = cd952f49f95bb27154ae77dbb103032d95f6e580
-      - name: Compile corrected engine objects
-        run: |
-          set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash scripts/ps4-deps.sh core
-      - name: Build dependencies and integration probes
-        if: always() && steps.prepare.outcome == 'success'
-        run: |
-          set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh && bash build/flac/ps4-flac-deps.sh'
-      - name: Report results
-        if: always()
-        run: |
-          if test -s dist/results.txt; then
-            cat dist/results.txt | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo 'No results; inspect earlier steps.' >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log dist/flac.log dist/flac-link.log; do
-            if test -s "$f"; then echo "--- $f ---"; tail -35 "$f"; fi
-          done
-          if grep -q 'FAIL' dist/results.txt; then exit 1; fi
-          test "$(wc -l < dist/results.txt)" -eq 25
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: OpenRCT2-PS4-Dependencies-v0.0.6d1
-          path: |
-            dist/
-            objects/
-            prefix/
-          if-no-files-found: error
-# END v0.0.6d1
+# END v0.0.6d2
