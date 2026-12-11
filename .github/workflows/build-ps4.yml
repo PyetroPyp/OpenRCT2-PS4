@@ -1,5 +1,14 @@
 name: OpenRCT2 PS4 - Dependencies v0.0.5a
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-ps4.yml'
+      - 'scripts/**'
+concurrency:
+  group: ps4-build-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
