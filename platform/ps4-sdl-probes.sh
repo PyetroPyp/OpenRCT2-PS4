@@ -63,7 +63,14 @@ nmtool=$(command -v llvm-nm || command -v nm)
     "$nmtool" -A --defined-only "$archive" | grep -E '[[:space:]](__pthread_setcancelstate|pthread_setcancelstate)$' || true
   done
 } >dist/sdl-thread-symbols.log 2>&1
+# Forward the missing internal libc entry point to the real platform pthread API.
+cat >probes/sdl-thread-compat.cpp <<'CPP'
+#include <pthread.h>
+extern "C" int __pthread_setcancelstate(int state, int* oldstate) {
+    return pthread_setcancelstate(state, oldstate);
+}
+CPP
 for name in video input audio; do
-  if "$root/wrappers/ps4-c++" -std=c++17 "probes/sdl-$name.cpp" -Wl,--undefined=pthread_setcancelstate,--trace-symbol=__pthread_setcancelstate -Wl,--start-group -lSDL2 -lSceLibcInternal -lScePad -lSceVideoOut -lSceAudioOut -lSceUserService -lSceSysmodule -Wl,--end-group -o "objects/sdl-$name.elf" >"dist/sdl-$name.log" 2>&1 && readelf -h "objects/sdl-$name.elf" >>"dist/sdl-$name.log" 2>&1; then report "link SDL2-$name" PASS; else report "link SDL2-$name" FAIL; fi
+  if "$root/wrappers/ps4-c++" -std=c++17 "probes/sdl-$name.cpp" probes/sdl-thread-compat.cpp -Wl,--trace-symbol=__pthread_setcancelstate,--trace-symbol=pthread_setcancelstate -Wl,--start-group -lSDL2 -lSceLibcInternal -lScePad -lSceVideoOut -lSceAudioOut -lSceUserService -lSceSysmodule -Wl,--end-group -o "objects/sdl-$name.elf" >"dist/sdl-$name.log" 2>&1 && readelf -h "objects/sdl-$name.elf" >>"dist/sdl-$name.log" 2>&1; then report "link SDL2-$name" PASS; else report "link SDL2-$name" FAIL; fi
 done
-# END v0.0.6f2
+# END v0.0.6f3
