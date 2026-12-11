@@ -82,8 +82,39 @@ cmake_minimum_required(VERSION 3.16)
 project(PS4Smoke LANGUAGES C CXX)
 add_executable(ps4-smoke ../sdl-video.cpp ../sdl-thread-compat.cpp)
 target_compile_features(ps4-smoke PRIVATE cxx_std_17)
-target_link_libraries(ps4-smoke PRIVATE -Wl,--start-group SDL2 SceLibcInternal ScePad SceVideoOut SceAudioOut SceUserService SceSysmodule -Wl,--end-group)
+# Resolve dependencies from the target prefix, not the host.
+foreach(lib IN ITEMS z zstd png16 ogg vorbis vorbisfile FLAC lzma zip icuuc icui18n icudata)
+  find_library(PS4_${lib}_LIBRARY NAMES ${lib} PATHS "${PS4_PROJECT_ROOT}/prefix/lib" NO_DEFAULT_PATH REQUIRED)
+  add_library(PS4::${lib} STATIC IMPORTED)
+  set_target_properties(PS4::${lib} PROPERTIES IMPORTED_LOCATION "${PS4_${lib}_LIBRARY}" INTERFACE_INCLUDE_DIRECTORIES "${PS4_PROJECT_ROOT}/prefix/include")
+endforeach()
+target_sources(ps4-smoke PRIVATE ../cmake-deps.cpp)
+target_link_libraries(ps4-smoke PRIVATE -Wl,--start-group SDL2 PS4::zip PS4::lzma PS4::zstd PS4::png16 PS4::FLAC PS4::vorbisfile PS4::vorbis PS4::ogg PS4::icui18n PS4::icuuc PS4::icudata PS4::z SceLibcInternal ScePad SceVideoOut SceAudioOut SceUserService SceSysmodule -Wl,--end-group)
 CMAKE
+cat >probes/cmake-deps.cpp <<'CPP'
+#include <zlib.h>
+#include <zstd.h>
+#include <png.h>
+#include <ogg/ogg.h>
+#include <vorbis/codec.h>
+#include <vorbis/vorbisfile.h>
+#include <FLAC/stream_decoder.h>
+#include <lzma.h>
+#include <zip.h>
+#include <unicode/ucol.h>
+// A global initializer forces actual symbol resolution in the linked executable.
+volatile unsigned long ps4_dependency_versions = zlibVersion()[0] + ZSTD_versionNumber() + png_access_version_number() + lzma_version_number() + zip_libzip_version()[0];
+struct DependencyProbe {
+  DependencyProbe() {
+    ogg_sync_state o; ogg_sync_init(&o); ogg_sync_clear(&o);
+    vorbis_info v; vorbis_info_init(&v); vorbis_info_clear(&v);
+    OggVorbis_File vf{}; ov_clear(&vf);
+    auto f=FLAC__stream_decoder_new(); if(f) FLAC__stream_decoder_delete(f);
+    UErrorCode e=U_ZERO_ERROR; auto c=ucol_open("en",&e); if(c) ucol_close(c);
+  }
+};
+DependencyProbe ps4_dependency_probe;
+CPP
 if (cmake -S probes/cmake-smoke -B cmake-smoke-build -DCMAKE_TOOLCHAIN_FILE="$root/cmake/PS4Toolchain.cmake" &&
     cmake --build cmake-smoke-build --parallel 4 &&
     readelf -h cmake-smoke-build/ps4-smoke &&
