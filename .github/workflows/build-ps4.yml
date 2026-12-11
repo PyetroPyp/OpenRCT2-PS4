@@ -1,13 +1,15 @@
-name: OpenRCT2 PS4 - Engine Build v0.0.4
+name: OpenRCT2 PS4 - Dependencies v0.0.5
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  engine-build:
+  engine-deps:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v4
       - name: Prepare sources
+        id: prepare
         run: |
           set -euo pipefail
           mkdir -p dist compat probes objects
@@ -18,6 +20,10 @@ jobs:
           curl -fLsS --retry 3 -o icu.tgz https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz
           echo '3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0  icu.tgz' | sha256sum -c -
           tar -xzf icu.tgz
+          curl -fLsS --retry 3 -o icu-data.zip https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-data.zip
+          echo '9d8b3899096aeb83e4e21ef8a40fec9e03b28db18c48452efac882ce25a91e27  icu-data.zip' | sha256sum -c -
+          rm -rf icu/source/data
+          unzip -q icu-data.zip -d icu/source
           cat > compat/source_location <<'CPP'
           #pragma once
           namespace std {
@@ -31,36 +37,37 @@ jobs:
           };
           }
           CPP
-          printf '%s\n' 'int main(){return 0;}' > probes/basic.cpp
-          printf '%s\n' '#include <string>' 'int main(){std::string s="test";return s.size();}' > probes/string.cpp
-          printf '%s\n' '#include <stdexcept>' 'int main(int argc,char**){try{if(argc)throw std::runtime_error("test");}catch(const std::exception&){return 0;}return 1;}' > probes/exceptions.cpp
           printf '%s\n' '#include <filesystem>' 'int main(){return std::filesystem::exists("/app0")?0:1;}' > probes/filesystem.cpp
-      - name: Compile and link
+          test -f scripts/ps4-deps.sh
+          bash -n scripts/ps4-deps.sh
+          bash -n scripts/ps4-icu.sh
+      - name: Compile corrected engine objects
         run: |
           set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -ec '
-            s=${OO_PS4_TOOLCHAIN:?}; r=$(clang++ -print-resource-dir)
-            flags=(-cc1 -triple x86_64-pc-freebsd-elf -munwind-tables -I/w/compat -I"$s/include" -I"$s/include/c++/v1" -I/w/engine/src -I/w/icu/source/common -internal-isystem "$r/include" -fuse-init-array -emit-obj -std=c++20 -D_GNU_SOURCE -DOPENRCT2_PS4 -DU_STATIC_IMPLEMENTATION -fexceptions -fcxx-exceptions)
-            for n in Guard String UTF8 StringBuilder Console Diagnostics; do
-              f=engine/src/openrct2/core/$n.cpp; result=FAIL
-              if clang++ "${flags[@]}" -o "objects/$n.o" "$f" > "dist/engine-$n.log" 2>&1; then result=PASS; fi
-              echo "engine $n $result" | tee -a dist/results.txt
-            done
-            for f in probes/*.cpp; do
-              n=$(basename "$f" .cpp); result=FAIL
-              if clang++ "${flags[@]}" -o "objects/probe-$n.o" "$f" > "dist/link-$n.log" 2>&1 && ld.lld -m elf_x86_64 -pie --script "$s/link.x" --eh-frame-hdr -L"$s/lib" "objects/probe-$n.o" -lc -lkernel -lc++ "$s/lib/crt1.o" -o "objects/probe-$n.elf" >> "dist/link-$n.log" 2>&1; then result=PASS; fi
-              echo "link $n $result" | tee -a dist/results.txt
-            done
-            test "$(wc -l < dist/results.txt)" -eq 10
-          '
-      - name: Publish results
-        run: cat dist/results.txt >> "$GITHUB_STEP_SUMMARY"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash scripts/ps4-deps.sh core
+      - name: Build ICU and zlib for PS4
+        if: always() && steps.prepare.outcome == 'success'
+        run: |
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash scripts/ps4-deps.sh deps
+      - name: Report results
+        if: always()
+        run: |
+          if test -s dist/results.txt; then
+            cat dist/results.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No results; inspect earlier steps.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          if grep -q 'FAIL' dist/results.txt; then exit 1; fi
+          test "$(wc -l < dist/results.txt)" -eq 9
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Engine-v0.0.4
+          name: OpenRCT2-PS4-Dependencies-v0.0.5
           path: |
             dist/
             objects/
+            prefix/
           if-no-files-found: error
-# END v0.0.4
+# END v0.0.5
