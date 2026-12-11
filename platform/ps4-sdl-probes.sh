@@ -54,6 +54,19 @@ int main() {
     SDL_ClearQueuedAudio(d); SDL_CloseAudioDevice(d); SDL_Quit(); return rc != 0;
 }
 CPP
+# Record actual SDK definitions before attempting to extract the cancellation object.
+nmtool=$(command -v llvm-nm || command -v nm)
+{
+  for archive in "$s"/lib/libc.a "$s"/lib/*pthread*.a "$s"/lib/*Pthread*.a; do
+    [[ -f "$archive" ]] || continue
+    echo "--- $archive ---"
+    "$nmtool" -A --defined-only "$archive" | grep -E '[[:space:]](__pthread_setcancelstate|pthread_setcancelstate)
+  if "$root/wrappers/ps4-c++" -std=c++17 "probes/sdl-$name.cpp" -Wl,--undefined=pthread_setcancelstate,--trace-symbol=__pthread_setcancelstate -Wl,--start-group -lSDL2 -lSceLibcInternal -lScePad -lSceVideoOut -lSceAudioOut -lSceUserService -lSceSysmodule -Wl,--end-group -o "objects/sdl-$name.elf" >"dist/sdl-$name.log" 2>&1 && readelf -h "objects/sdl-$name.elf" >>"dist/sdl-$name.log" 2>&1; then report "link SDL2-$name" PASS; else report "link SDL2-$name" FAIL; fi
+done
+# END v0.0.6f1
+ || true
+  done
+} >dist/sdl-thread-symbols.log 2>&1
 for name in video input audio; do
   if "$root/wrappers/ps4-c++" -std=c++17 "probes/sdl-$name.cpp" -Wl,--start-group -lSDL2 -lSceLibcInternal -lScePad -lSceVideoOut -lSceAudioOut -lSceUserService -lSceSysmodule -Wl,--end-group -o "objects/sdl-$name.elf" >"dist/sdl-$name.log" 2>&1 && readelf -h "objects/sdl-$name.elf" >>"dist/sdl-$name.log" 2>&1; then report "link SDL2-$name" PASS; else report "link SDL2-$name" FAIL; fi
 done
