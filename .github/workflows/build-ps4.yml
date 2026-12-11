@@ -1,29 +1,23 @@
-name: OpenRCT2 PS4 - Compatibility v0.0.3a
+name: OpenRCT2 PS4 - Engine Build v0.0.4
 on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  engine-compat:
+  engine-build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
-      - name: Import engine and prepare tests
-        shell: bash
+      - name: Prepare sources
         run: |
           set -euo pipefail
-          mkdir -p probes compat dist objects
+          mkdir -p dist compat probes objects
           git clone --depth 1 --branch v0.5.5 https://github.com/OpenRCT2/OpenRCT2.git engine
-          git -C engine rev-parse HEAD | tee dist/engine.txt
-          test "$(cat dist/engine.txt)" = 8694e3483690323b6a75fa7264b6c58116f51f31
-          for h in atomic bit charconv filesystem memory optional source_location span string_view thread; do
-            printf '#include <%s>\n' "$h" > "probes/$h.cpp"
-          done
-          printf '#include <SDL2/SDL.h>\n' > probes/sdl.cpp
-          printf '#include "openrct2/core/Guard.hpp"\n' > probes/guard.cpp
-          printf '#include "openrct2/core/String.hpp"\n' > probes/string.cpp
-          printf '%s\n' 'template<class T> concept Addable = requires(T t){t+t;};' 'static_assert(Addable<int>);' > probes/cxx20.cpp
-          printf '%s\n' '#include <source_location>' 'constexpr unsigned f(std::source_location s=std::source_location::current()){return s.line();}' 'static_assert(f()==__LINE__);' > probes/location_api.cpp
-          printf '%s\n' '#include <time.h>' '#include <locale.h>' '#include <stdio.h>' 'int main(){timespec t{}; nanosleep(&t,nullptr); auto l=newlocale(LC_ALL_MASK,"C",nullptr); if(l) uselocale(l); char* p=nullptr; return asprintf(&p,"%d",1)<0;}' > probes/posix.cpp
+          test "$(git -C engine rev-parse HEAD)" = 8694e3483690323b6a75fa7264b6c58116f51f31
+          sed -i '/^#ifndef OPENRCT2_PLATFORM/i #if defined(OPENRCT2_PS4)\n    #define OPENRCT2_PLATFORM "PS4"\n#endif' engine/src/openrct2/Version.h
+          git -C engine diff > dist/ps4.patch
+          curl -fLsS --retry 3 -o icu.tgz https://github.com/unicode-org/icu/releases/download/release-78.3/icu4c-78.3-sources.tgz
+          echo '3a2e7a47604ba702f345878308e6fefeca612ee895cf4a5f222e7955fabfe0c0  icu.tgz' | sha256sum -c -
+          tar -xzf icu.tgz
           cat > compat/source_location <<'CPP'
           #pragma once
           namespace std {
@@ -37,36 +31,36 @@ jobs:
           };
           }
           CPP
-      - name: Compile probes and engine objects
-        shell: bash
+          printf '%s\n' 'int main(){return 0;}' > probes/basic.cpp
+          printf '%s\n' '#include <string>' 'int main(){std::string s="test";return s.size();}' > probes/string.cpp
+          printf '%s\n' '#include <stdexcept>' 'int main(int argc,char**){try{if(argc)throw std::runtime_error("test");}catch(const std::exception&){return 0;}return 1;}' > probes/exceptions.cpp
+          printf '%s\n' '#include <filesystem>' 'int main(){return std::filesystem::exists("/app0")?0:1;}' > probes/filesystem.cpp
+      - name: Compile and link
         run: |
           set -euo pipefail
           docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -ec '
             s=${OO_PS4_TOOLCHAIN:?}; r=$(clang++ -print-resource-dir)
-            clang++ --version > dist/compiler.txt
-            flags=(-cc1 -triple x86_64-pc-freebsd-elf -munwind-tables -I"$s/include" -I"$s/include/c++/v1" -I/w/engine/src -internal-isystem "$r/include" -fuse-init-array -emit-obj -std=c++20)
-            fix=(-D_GNU_SOURCE -fexceptions -fcxx-exceptions)
-            probe(){
-              local p=$1 n=$2 f=$3; shift 3
-              local result=FAIL
-              if clang++ "${flags[@]}" "$@" -o "objects/$p-$n.o" "$f" > "dist/$p-$n.log" 2>&1; then result=PASS; fi
-              echo "$p $n $result" | tee -a dist/results.txt
-            }
-            for f in probes/*.cpp; do
-              n=$(basename "$f" .cpp)
-              probe base "$n" "$f"
-              probe fixed "$n" "$f" "${fix[@]}"
-              probe compat "$n" "$f" -I/w/compat "${fix[@]}"
+            flags=(-cc1 -triple x86_64-pc-freebsd-elf -munwind-tables -I/w/compat -I"$s/include" -I"$s/include/c++/v1" -I/w/engine/src -I/w/icu/source/common -internal-isystem "$r/include" -fuse-init-array -emit-obj -std=c++20 -D_GNU_SOURCE -DOPENRCT2_PS4 -DU_STATIC_IMPLEMENTATION -fexceptions -fcxx-exceptions)
+            for n in Guard String UTF8 StringBuilder Console Diagnostics; do
+              f=engine/src/openrct2/core/$n.cpp; result=FAIL
+              if clang++ "${flags[@]}" -o "objects/$n.o" "$f" > "dist/engine-$n.log" 2>&1; then result=PASS; fi
+              echo "engine $n $result" | tee -a dist/results.txt
             done
-            for n in Guard String; do probe engine "$n" "engine/src/openrct2/core/$n.cpp" -I/w/compat "${fix[@]}"; done
-            test "$(wc -l < dist/results.txt)" -eq 50
+            for f in probes/*.cpp; do
+              n=$(basename "$f" .cpp); result=FAIL
+              if clang++ "${flags[@]}" -o "objects/probe-$n.o" "$f" > "dist/link-$n.log" 2>&1 && ld.lld -m elf_x86_64 -pie --script "$s/link.x" --eh-frame-hdr -L"$s/lib" "objects/probe-$n.o" -lc -lkernel -lc++ "$s/lib/crt1.o" -o "objects/probe-$n.elf" >> "dist/link-$n.log" 2>&1; then result=PASS; fi
+              echo "link $n $result" | tee -a dist/results.txt
+            done
+            test "$(wc -l < dist/results.txt)" -eq 10
           '
       - name: Publish results
         run: cat dist/results.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Compatibility-v0.0.3a
-          path: dist/
+          name: OpenRCT2-PS4-Engine-v0.0.4
+          path: |
+            dist/
+            objects/
           if-no-files-found: error
-# END v0.0.3a
+# END v0.0.4
