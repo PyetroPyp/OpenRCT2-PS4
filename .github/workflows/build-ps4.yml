@@ -1,4 +1,4 @@
-name: OpenRCT2 PS4 - Dependencies v0.0.6b
+name: OpenRCT2 PS4 - Dependencies v0.0.6c
 on:
   workflow_dispatch:
   push:
@@ -6,7 +6,7 @@ on:
     paths:
       - '.github/workflows/build-ps4.yml'
       - 'scripts/**'
-      - 'build/*.sh'
+      - 'build/**/*.sh'
 concurrency:
   group: ps4-build-${{ github.ref }}
   cancel-in-progress: false
@@ -55,6 +55,11 @@ jobs:
           bash -n scripts/ps4-icu.sh
           bash -n build/ps4-integration.sh
           bash -n build/ps4-extra-deps.sh
+          bash -n build/audio/ps4-audio-deps.sh
+          git clone --depth 1 --branch v1.3.5 https://github.com/xiph/ogg.git vendor-ogg
+          test "$(git -C vendor-ogg rev-parse HEAD)" = e1774cd77f471443541596e09078e78fdc342e4f
+          git clone --depth 1 --branch v1.3.7 https://github.com/xiph/vorbis.git vendor-vorbis
+          test "$(git -C vendor-vorbis rev-parse HEAD)" = 0657aee69dec8508a0011f47f3b69d7538e9d262
           git clone --depth 1 --branch v1.5.7 https://github.com/meta/zstd.git vendor-zstd
           test "$(git -C vendor-zstd rev-parse HEAD)" = f8745da6ff1ad1e7bab384bd1f9d742439278e99
           git clone --depth 1 --branch v1.6.59 https://github.com/pnggroup/libpng.git vendor-png
@@ -67,7 +72,7 @@ jobs:
         if: always() && steps.prepare.outcome == 'success'
         run: |
           set -euo pipefail
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh'
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/w" -w /w openorbisofficial/toolchain:v0.5.1 bash -c 'bash scripts/ps4-deps.sh deps && bash build/ps4-integration.sh && bash build/ps4-extra-deps.sh && bash build/audio/ps4-audio-deps.sh'
       - name: Report results
         if: always()
         run: |
@@ -77,18 +82,18 @@ jobs:
             echo 'No results; inspect earlier steps.' >> "$GITHUB_STEP_SUMMARY"
             exit 1
           fi
-          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log; do
+          for f in dist/engine-*.log dist/zlib.log dist/icu.log dist/zlib-link.log dist/icu-common.log dist/icu-i18n.log dist/zstd.log dist/png.log dist/zstd-link.log dist/png-link.log dist/ogg.log dist/vorbis.log dist/ogg-link.log dist/vorbis-link.log; do
             if test -s "$f"; then echo "--- $f ---"; tail -35 "$f"; fi
           done
           if grep -q 'FAIL' dist/results.txt; then exit 1; fi
-          test "$(wc -l < dist/results.txt)" -eq 19
+          test "$(wc -l < dist/results.txt)" -eq 23
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: OpenRCT2-PS4-Dependencies-v0.0.6b
+          name: OpenRCT2-PS4-Dependencies-v0.0.6c
           path: |
             dist/
             objects/
             prefix/
           if-no-files-found: error
-# END v0.0.6b
+# END v0.0.6c
